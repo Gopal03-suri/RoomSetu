@@ -28,6 +28,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = config('SECRET_KEY', default='django-insecure-change-this-in-production')
 
 # SECURITY WARNING: don't run with debug turned on in production!
+import os as _os
+_os.environ.pop('DEBUG', None)  # remove OS-level DEBUG that conflicts with decouple
 DEBUG = config('DEBUG', default=True, cast=bool)
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='*').split(',')
@@ -46,7 +48,9 @@ INSTALLED_APPS = [
     'corsheaders',
     'users',
     'properties',
+    'rooms',
     'chat',
+    'auth.apps.AuthConfig',
 ]
 
 MIDDLEWARE = [
@@ -145,11 +149,10 @@ SESSION_COOKIE_SAMESITE = 'Lax'
 # REST Framework Settings
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.SessionAuthentication',
-        'rest_framework.authentication.BasicAuthentication',
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
-        'rest_framework.permissions.AllowAny',
+        'rest_framework.permissions.IsAuthenticated',
     ],
 }
 

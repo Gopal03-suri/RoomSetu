@@ -5,6 +5,8 @@ class Property(models.Model):
     TYPE_CHOICES = [
         ('Room', 'Room'),
         ('Flat', 'Flat'),
+        ('Apartment', 'Apartment'),
+        ('Bungalow', 'Bungalow'),
         ('Villa', 'Villa'),
         ('PG', 'PG'),
     ]
@@ -42,6 +44,8 @@ class Property(models.Model):
     property_type = models.CharField(max_length=20, choices=TYPE_CHOICES)
     furnished = models.CharField(max_length=20, choices=FURNISHED_CHOICES)
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES)
+    status = models.CharField(max_length=20, default='available')
+    suitable_for = models.CharField(max_length=50, default='All')
     smoking = models.BooleanField(default=False)
     pets = models.BooleanField(default=False)
     verified = models.CharField(max_length=20, choices=VERIFICATION_CHOICES, default='Basic Verified')

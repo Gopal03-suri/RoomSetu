@@ -1,9 +1,9 @@
 from rest_framework import status, viewsets
-from rest_framework.decorators import api_view, action
+from rest_framework.decorators import api_view, permission_classes, action
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from django.contrib.auth import authenticate, login, logout
 from django.views.decorators.csrf import csrf_exempt
-from django.utils.decorators import method_decorator
 from .models import User
 from .serializers import UserSerializer, LoginSerializer, SignupSerializer
 import logging
@@ -11,20 +11,25 @@ import logging
 logger = logging.getLogger(__name__)
 
 @api_view(['POST'])
-@csrf_exempt
+@permission_classes([AllowAny])
 def signup_view(request):
     serializer = SignupSerializer(data=request.data)
     if serializer.is_valid():
         user = serializer.save()
         login(request, user)
+        # Generate JWT token for the new user
+        from rest_framework_simplejwt.tokens import RefreshToken
+        refresh = RefreshToken.for_user(user)
         return Response({
             'user': UserSerializer(user).data,
-            'message': 'Account created successfully'
+            'message': 'Account created successfully',
+            'token': str(refresh.access_token),
+            'refresh': str(refresh)
         }, status=status.HTTP_201_CREATED)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 @api_view(['POST'])
-@csrf_exempt
+@permission_classes([AllowAny])
 def login_view(request):
     serializer = LoginSerializer(data=request.data)
     if serializer.is_valid():
@@ -35,9 +40,14 @@ def login_view(request):
             user = User.objects.get(email=email)
             if user.check_password(password):
                 login(request, user)
+                # Generate JWT token for the user
+                from rest_framework_simplejwt.tokens import RefreshToken
+                refresh = RefreshToken.for_user(user)
                 return Response({
                     'user': UserSerializer(user).data,
-                    'message': 'Login successful'
+                    'message': 'Login successful',
+                    'token': str(refresh.access_token),
+                    'refresh': str(refresh)
                 })
             else:
                 return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
@@ -47,19 +57,18 @@ def login_view(request):
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 @api_view(['POST'])
-@csrf_exempt
+@permission_classes([AllowAny])
 def logout_view(request):
     logout(request)
     return Response({'message': 'Logout successful'})
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticated])
 def current_user(request):
-    if request.user.is_authenticated:
-        return Response(UserSerializer(request.user).data)
-    return Response({'error': 'Not authenticated'}, status=status.HTTP_401_UNAUTHORIZED)
+    return Response(UserSerializer(request.user).data)
 
 @api_view(['POST'])
-@csrf_exempt
+@permission_classes([AllowAny])
 def check_user_view(request):
     """Check if a user exists by email in the Django backend"""
     email = request.data.get('email')
@@ -77,7 +86,7 @@ def check_user_view(request):
 
 
 @api_view(['POST'])
-@csrf_exempt
+@permission_classes([AllowAny])
 def verify_phone_login(request):
     """
     Verify Firebase ID token for phone authentication.
@@ -173,7 +182,7 @@ def verify_phone_login(request):
 
 
 @api_view(['POST'])
-@csrf_exempt
+@permission_classes([AllowAny])
 def save_role(request):
     """
     Save user role after phone authentication.
@@ -294,7 +303,7 @@ def save_role(request):
 
 
 @api_view(['POST'])
-@csrf_exempt
+@permission_classes([AllowAny])
 def check_phone_exists(request):
     """
     Check if a phone number already exists in the database.
