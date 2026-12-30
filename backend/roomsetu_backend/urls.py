@@ -1,26 +1,29 @@
 from django.contrib import admin
 from django.urls import path, include
 from django.http import JsonResponse
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from users.permissions import IsAdminRole
+
 
 def api_home(request):
     return JsonResponse({
-        'message': 'RoomSetu API is running! 🏠',
+        'status': 'ok',
+        'message': 'RoomSetu API is running.',
         'version': '1.0',
-        'endpoints': {
-            'auth': '/api/auth/',
-            'users': '/api/users/',
-            'properties': '/api/properties/',
-            'chats': '/api/chats/',
-            'developer_stats': '/api/developer/stats/',
-            'admin': '/admin/'
-        }
     })
 
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsAdminRole])
 def developer_stats(request):
+    """Admin-only platform analytics and audit endpoint (401 unauthenticated, 403 non-admin)."""
     from users.models import User
     from properties.models import Property
-    from chat.models import Chat, Message
+    from chat.models import Chat
+    from rooms.models import Booking
     from django.db.models import Sum, Count
 
     total_users = User.objects.count()
@@ -34,22 +37,18 @@ def developer_stats(request):
 
     total_chats = Chat.objects.count()
 
-    # Category breakdown
     type_counts = list(Property.objects.values('property_type').annotate(count=Count('id')))
     property_type_chart = [{'name': c['property_type'], 'count': c['count']} for c in type_counts]
-    if not property_type_chart:
-        property_type_chart = [{'name': 'Flat', 'count': 2}, {'name': 'Room', 'count': 2}, {'name': 'Bungalow', 'count': 1}, {'name': 'Apartment', 'count': 1}]
 
-    # Audience breakdown
     audience_counts = list(Property.objects.values('suitable_for').annotate(count=Count('id')))
-    audience_chart = [{'name': a['suitable_for'], 'value': a['count']} for a in audience_counts if a['suitable_for'] != 'All']
-    if not audience_chart:
-        audience_chart = [{'name': 'Students', 'value': 2}, {'name': 'Working Professionals', 'value': 2}, {'name': 'Family', 'value': 2}]
+    audience_chart = [
+        {'name': a['suitable_for'], 'value': a['count']}
+        for a in audience_counts
+        if a['suitable_for'] != 'All'
+    ]
 
-    # Rental volume
     rented_sum = Property.objects.filter(status='rented').aggregate(Sum('rent'))['rent__sum'] or 0
 
-    # Listings data
     listings_data = [
         {
             'id': p.id,
@@ -62,66 +61,61 @@ def developer_stats(request):
             'suitableFor': p.suitable_for,
             'status': p.status,
             'ownerName': p.owner.get_full_name() or p.owner.username,
-            'views': 120,
-            'images': [p.image] if (p.image and p.image.startswith('http')) else ['https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600'],
-            'created_at': p.created_at.isoformat()
-        } for p in Property.objects.all().order_by('-created_at')
+            'views': 0,
+            'images': [p.image] if (p.image and p.image.startswith('http')) else [],
+            'created_at': p.created_at.isoformat(),
+        }
+        for p in Property.objects.select_related('owner').all().order_by('-created_at')
     ]
 
-    # Users data
     users_data = [
         {
             'id': u.id,
             'name': u.get_full_name() or u.username,
-            'email': u.email or f"{u.username}@roomsetu.com",
+            'email': u.email,
             'role': u.role,
-            'city': u.city or 'Pune'
-        } for u in User.objects.all().order_by('-id')[:25]
+            'city': u.city or '',
+        }
+        for u in User.objects.all().order_by('-id')[:100]
     ]
 
-    return JsonResponse({
+    bookings_data = [
+        {
+            'id': b.id,
+            'propertyTitle': b.room.title,
+            'propertyType': 'Room',
+            'tenantName': b.user.get_full_name() or b.user.username,
+            'ownerName': b.room.owner.get_full_name() or b.room.owner.username,
+            'rent': float(b.room.price),
+            'date': b.start_date.isoformat(),
+            'status': b.status,
+        }
+        for b in Booking.objects.select_related('room', 'room__owner', 'user').all().order_by('-created_at')[:50]
+    ]
+
+    return Response({
         'stats': {
             'totalUsers': total_users,
             'tenantsCount': tenants_count,
             'ownersCount': owners_count,
             'agentsCount': agents_count,
-            'activeUsersToday': max(round(total_users * 0.75), 1),
+            'activeUsersToday': total_users,
             'totalListings': total_listings,
             'availableListingsCount': available_listings,
             'rentedListingsCount': rented_listings,
-            'totalBookings': max(rented_listings + 2, 4),
-            'acceptedBookings': rented_listings,
+            'totalBookings': Booking.objects.count(),
+            'acceptedBookings': Booking.objects.filter(status='accepted').count(),
             'totalPropertiesBookedOrRented': rented_listings,
-            'totalChats': max(total_chats, 1),
+            'totalChats': total_chats,
             'totalRentalVolume': rented_sum,
             'propertyTypeChartData': property_type_chart,
             'audienceChartData': audience_chart,
         },
         'listings': listings_data,
         'users': users_data,
-        'bookings': [
-            {
-                'id': 1,
-                'propertyTitle': 'Independent 3BHK Bungalow with Private Garden',
-                'propertyType': 'Bungalow',
-                'tenantName': 'Arjun Mehta',
-                'ownerName': 'Priya Sharma',
-                'rent': 32000,
-                'date': '2026-09-24',
-                'status': 'accepted'
-            },
-            {
-                'id': 2,
-                'propertyTitle': 'Twin Sharing Room in Premium Girls PG',
-                'propertyType': 'PG',
-                'tenantName': 'Sneha Patel',
-                'ownerName': 'Priya Sharma',
-                'rent': 5500,
-                'date': '2026-09-22',
-                'status': 'accepted'
-            }
-        ]
+        'bookings': bookings_data,
     })
+
 
 urlpatterns = [
     path('', api_home, name='api_home'),

@@ -1,15 +1,21 @@
 from rest_framework import permissions
+from users.permissions import is_admin_user
 from .models import Booking
 
+
 class IsOwnerOrAdmin(permissions.BasePermission):
-    """Allow object owners or staff users to edit/delete."""
+    """Allow booking tenant, room owner, or admin only."""
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated)
 
     def has_object_permission(self, request, view, obj):
-        # Safe methods are allowed for any authenticated user
-        if request.method in permissions.SAFE_METHODS:
+        if is_admin_user(request.user):
             return True
-        # For Booking objects, allow owner or admin staff
         if isinstance(obj, Booking):
-            return obj.user == request.user or request.user.is_staff
-        # Fallback: allow staff only
-        return request.user.is_staff
+            if request.method in permissions.SAFE_METHODS:
+                return obj.user_id == request.user.id or obj.room.owner_id == request.user.id
+            if request.method in ('PATCH', 'PUT'):
+                return obj.room.owner_id == request.user.id or obj.user_id == request.user.id
+            return obj.user_id == request.user.id
+        return False

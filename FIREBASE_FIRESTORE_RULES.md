@@ -1,44 +1,28 @@
-# Firebase Firestore Security Rules for RoomSetu Chat
+# Firebase Firestore Security Rules for RoomSetu
 
-## Production Rules (Paste in Firebase Console → Firestore → Rules)
+Production-ready security rules are now stored in [roomsetu/firestore.rules](roomsetu/firestore.rules) and referenced by [roomsetu/firebase.json](roomsetu/firebase.json).
 
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    // Chat messages - authenticated users only
-    match /chats/{chatId}/messages/{messageId} {
-      allow read, write: if request.auth != null;
-    }
-    
-    // Optional: User profiles (for fetching names/avatars)
-    match /users/{userId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth.uid == userId;
-    }
-  }
-}
+## Security Highlights
+- **Default Deny**: All unmatched collections/documents are denied (`allow read, write: if false`).
+- **Authentication Required**: Zero unauthenticated reads or writes anywhere.
+- **Role-Escalation Prevention**:
+  - Users can only create their own `/users/{uid}` document with `role` in `['tenant', 'owner', 'agent']`.
+  - Users cannot modify `role`, `uid`, `isAdmin`, `is_staff`, or `is_superuser` on update.
+- **Private Data Protection**: `/users/{uid}` and `/users/{uid}/wishlist` are readable/writable only by the owner or an admin.
+- **Ownership Enforcement**:
+  - `/listings/{id}`: Create requires `owner`/`agent`/`admin` and `ownerUid == request.auth.uid`; update/delete requires owner or admin.
+  - `/bookings/{id}`: Readable only by tenant, owner, or admin; tenants can only create `pending` bookings and cancel their own.
+  - `/chats/{id}` & `/matches/{id}`: Accessible strictly to conversation participants.
+  - `/leads`, `/deals`, `/agentChats`, `/activities`: Restricted strictly to `agent`/`admin` owning `agentUid`.
+
+## How to Deploy
+Option A — Firebase Console:
+1. Open [Firebase Console](https://console.firebase.google.com) → project `roomsetu-c5136`.
+2. Go to **Firestore Database → Rules**.
+3. Copy contents of `roomsetu/firestore.rules`, paste, and click **Publish**.
+
+Option B — Firebase CLI:
+```bash
+cd roomsetu
+firebase deploy --only firestore:rules
 ```
-
-## How to Apply:
-1. Go to [Firebase Console](https://console.firebase.google.com)
-2. Select your RoomSetu project
-3. **Firestore Database** → **Rules** tab
-4. **Replace** default rules with above
-5. **Publish**
-
-## Structure Explained:
-```
-chats/{chatId}/messages/{msgId}
-  - text: "Hello!"
-  - senderId: "user123"
-  - timestamp: serverTimestamp()
-
-users/{userId} (optional)
-  - name: "Arjun Mehta"
-  - avatar: "AM"
-```
-
-**Result:** Secure real-time chat - only logged-in users can read/write messages!
-
-✅ Now replace `firebaseConfig.js` dummy values → **live chat ready!** 🚀
